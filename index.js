@@ -1,10 +1,11 @@
 'use strict';
 
-const http = require('http');
+const { DioClient } = require('./lib/dio');
 
 // Homebridge plugin for the old DiO / Chacon home box (model 1208A, firmware 2.4.3).
-// Version 0.2: thermostat in Apple Home. Shows room temperature and target;
-// Off / Heat (manual, whole degrees) / Auto (the box's own schedule) can be set.
+// Thermostat in Apple Home: room temperature and target; Off / Heat (manual, whole
+// degrees) / Auto (the box's own schedule). The weekly schedule and the mode
+// temperatures are edited in the plugin's settings page (homebridge-ui/).
 
 const PLUGIN_NAME = 'homebridge-dio-thermal';
 const PLATFORM_NAME = 'DioThermal';
@@ -26,7 +27,6 @@ class DioThermalPlatform {
     this.thermalId = this.config.thermalId ?? 0;
     this.name = this.config.name || 'DiO Thermostat';
     this.pollSeconds = Math.max(30, this.config.pollSeconds || 120);
-    this.token = null;
     this.cached = [];
     this.state = { current: null, target: null, mode: null };
 
@@ -34,71 +34,12 @@ class DioThermalPlatform {
       this.log.error('No "host" set: enter the IP address of your DiO box in the plugin settings.');
       return;
     }
+    this.dio = new DioClient(this.host);
     api.on('didFinishLaunching', () => this.setup());
   }
 
   configureAccessory(accessory) {
     this.cached.push(accessory);
-  }
-
-  // ---------- DiO box API ----------
-
-  // Uses Node's http module (not fetch): the box's small web server needs the exact
-  // header spelling ("Content-Type") and a closed connection, which fetch does not send.
-  post(params, token) {
-    const body = new URLSearchParams(params).toString();
-    const [hostname, port] = this.host.split(':');
-    return new Promise((resolve, reject) => {
-      const req = http.request({
-        host: hostname,
-        port: port ? Number(port) : 80,
-        path: '/cgi-bin/api.cgi',
-        method: 'POST',
-        agent: false,
-        timeout: 8000,
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Content-Length': Buffer.byteLength(body),
-          'X-Token': token || '0000000000000000',
-          'Connection': 'close',
-        },
-      }, (res) => {
-        let data = '';
-        res.on('data', (c) => { data += c; });
-        res.on('end', () => {
-          try {
-            resolve({ json: JSON.parse(data), headerToken: res.headers['x-token'] || null });
-          } catch (e) {
-            reject(new Error(`Unexpected answer from DiO box: ${data.slice(0, 80)}`));
-          }
-        });
-      });
-      req.on('timeout', () => req.destroy(new Error('DiO box did not answer in time')));
-      req.on('error', reject);
-      req.end(body);
-    });
-  }
-
-  async getToken() {
-    const { headerToken } = await this.post({ do: 'webappinit', level: 'setup' });
-    if (!headerToken || /^0+$/.test(headerToken)) {
-      throw new Error('DiO box did not return a token');
-    }
-    this.token = headerToken.trim();
-  }
-
-  async call(params) {
-    if (!this.token) await this.getToken();
-    let { json } = await this.post(params, this.token);
-    if (json.error !== 0) {
-      // Token may have changed (for example after a reboot of the box): retry once.
-      await this.getToken();
-      ({ json } = await this.post(params, this.token));
-    }
-    if (json.error !== 0) {
-      throw new Error(`DiO box error ${json.error}: ${json.message}`);
-    }
-    return json.data;
   }
 
   // ---------- HomeKit ----------
@@ -173,15 +114,7 @@ class DioThermalPlatform {
     if (!p) return;
     this.queue = (this.queue || Promise.resolve()).then(async () => {
       try {
-        await this.call({
-          id: String(this.thermalId),
-          mode: String(p.mode),
-          t_target: String(Math.min(30, Math.max(5, p.target))),
-          m_timeout: '0',
-          m_delay: '0',
-          do: 'setthermalparam',
-          level: 'front',
-        });
+        await this.dio.setThermalParam(this.thermalId, p.mode, Math.min(30, Math.max(5, p.target)));
         this.log.info(`Set DiO thermal to ${MODE_NAME[p.mode] || p.mode}${p.mode === MODE.MANUAL ? ` ${p.target} °C` : ''}`);
       } catch (err) {
         this.log.error(`Could not change DiO thermal: ${err.message}`);
@@ -194,7 +127,7 @@ class DioThermalPlatform {
   async refresh() {
     const C = this.api.hap.Characteristic;
     try {
-      const data = await this.call({ id: String(this.thermalId), do: 'getthermalstatus', level: 'front' });
+      const data = await this.dio.getThermalStatus(this.thermalId);
       const s = data.status || {};
       const current = Number(s.t_sensor);
       const target = Number(s.t_target);

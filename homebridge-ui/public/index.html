@@ -1,0 +1,215 @@
+<style>
+  .dio-table input[type=time] { min-width: 6.5em; }
+  .dio-table input[type=number] { width: 4.5em; }
+  .dio-table td, .dio-table th { vertical-align: middle; white-space: nowrap; }
+  .dio-cell { display: flex; gap: .25rem; align-items: center; }
+  .dio-help { font-size: .85rem; }
+</style>
+
+<div id="dio-nohost" class="alert alert-warning d-none">
+  Enter the IP address of your DiO box in the settings below, click <b>Save</b>, then open these settings again
+  to edit the schedule.
+</div>
+
+<div id="dio-main" class="d-none">
+  <div class="card mb-3">
+    <div class="card-body">
+      <h5 class="card-title">Weekly schedule</h5>
+      <p class="dio-help text-muted mb-2">
+        Stored in the DiO box itself; Apple Home's <b>Auto</b> mode follows it.
+        Each day has 4 switch points (P1–P4) in time order. Whole degrees, 5–30 °C.
+      </p>
+      <div class="table-responsive">
+        <table class="table table-sm dio-table mb-2">
+          <thead><tr><th>Day</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th></tr></thead>
+          <tbody id="dio-rows"></tbody>
+        </table>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary btn-sm" id="dio-copy-week">Copy Monday to Tue–Fri</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="dio-copy-all">Copy Monday to all days</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="dio-copy-weekend">Copy Saturday to Sunday</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="dio-reload">Reload from box</button>
+        <button type="button" class="btn btn-primary btn-sm ms-auto" id="dio-save-plan">Save schedule to DiO box</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <h5 class="card-title">Mode temperatures</h5>
+      <p class="dio-help text-muted mb-2">
+        The temperatures the box uses for its Comfort ☀️, Eco 🌙 and Holiday ✈️ modes.
+      </p>
+      <div id="dio-config-error" class="alert alert-warning d-none dio-help"></div>
+      <div id="dio-config-form">
+        <div class="row g-2 mb-2">
+          <div class="col-4"><label class="form-label dio-help">Comfort (°C)</label>
+            <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="h_comfort"></div>
+          <div class="col-4"><label class="form-label dio-help">Eco (°C)</label>
+            <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="h_eco"></div>
+          <div class="col-4"><label class="form-label dio-help">Holiday (°C)</label>
+            <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="h_holiday"></div>
+        </div>
+        <details class="mb-2 dio-help">
+          <summary>Cooling values (unused for heaters)</summary>
+          <div class="row g-2 mt-1">
+            <div class="col-4"><label class="form-label">Comfort</label>
+              <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="c_comfort"></div>
+            <div class="col-4"><label class="form-label">Eco</label>
+              <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="c_eco"></div>
+            <div class="col-4"><label class="form-label">Holiday</label>
+              <input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="c_holiday"></div>
+          </div>
+        </details>
+        <button type="button" class="btn btn-primary btn-sm" id="dio-save-config">Save mode temperatures to DiO box</button>
+      </div>
+    </div>
+  </div>
+
+  <h5 class="mt-3">Connection</h5>
+</div>
+
+<script>
+(async () => {
+  // The box numbers the days 0 = Sunday ... 6 = Saturday (checked on a real box).
+  // They are shown Monday first, like the box's own Timing page.
+  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const SHOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const MON = 1; const SAT = 6; const SUN = 0;
+  const CONFIG_KEYS = ['h_holiday', 'h_eco', 'h_comfort', 'c_holiday', 'c_eco', 'c_comfort'];
+  const $ = (id) => document.getElementById(id);
+
+  homebridge.showSchemaForm();
+
+  const blocks = await homebridge.getPluginConfig();
+  const cfg = blocks[0] || {};
+  const box = { host: (cfg.host || '').trim(), thermalId: cfg.thermalId || 0 };
+
+  if (!box.host) {
+    $('dio-nohost').classList.remove('d-none');
+    return;
+  }
+  $('dio-main').classList.remove('d-none');
+
+  // ---------- schedule ----------
+
+  function buildRows() {
+    const tbody = $('dio-rows');
+    tbody.innerHTML = '';
+    SHOW_ORDER.forEach((d) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.textContent = DAY_NAMES[d];
+      tr.appendChild(th);
+      for (let p = 0; p < 4; p += 1) {
+        const td = document.createElement('td');
+        td.innerHTML =
+          `<div class="dio-cell">` +
+          `<input type="time" step="60" class="form-control form-control-sm" id="t-${d}-${p}">` +
+          `<input type="number" min="5" max="30" step="1" class="form-control form-control-sm" id="v-${d}-${p}">` +
+          `<span>°C</span></div>`;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    });
+  }
+
+  function showPlans(plans) {
+    const perDay = [[], [], [], [], [], [], []];
+    (plans || []).forEach(([d, time, temp]) => { if (perDay[d]) perDay[d].push([time, temp]); });
+    perDay.forEach((rows, d) => {
+      rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      for (let p = 0; p < 4; p += 1) {
+        const [time, temp] = rows[p] || ['', ''];
+        $(`t-${d}-${p}`).value = time;
+        $(`v-${d}-${p}`).value = temp;
+      }
+    });
+  }
+
+  function readPlans() {
+    const plans = [];
+    for (let d = 0; d < 7; d += 1) {
+      for (let p = 0; p < 4; p += 1) {
+        plans.push([d, $(`t-${d}-${p}`).value, Number($(`v-${d}-${p}`).value)]);
+      }
+    }
+    return plans;
+  }
+
+  function copyDay(from, toDays) {
+    for (const d of toDays) {
+      for (let p = 0; p < 4; p += 1) {
+        $(`t-${d}-${p}`).value = $(`t-${from}-${p}`).value;
+        $(`v-${d}-${p}`).value = $(`v-${from}-${p}`).value;
+      }
+    }
+  }
+
+  async function loadPlans() {
+    homebridge.showSpinner();
+    try {
+      const thermal = await homebridge.request('/thermal', box);
+      showPlans(thermal.plans);
+    } catch (e) {
+      homebridge.toast.error(e.message || String(e), 'Could not read the schedule');
+    } finally {
+      homebridge.hideSpinner();
+    }
+  }
+
+  buildRows();
+  $('dio-copy-week').addEventListener('click', () => copyDay(MON, [2, 3, 4, 5]));
+  $('dio-copy-all').addEventListener('click', () => copyDay(MON, [2, 3, 4, 5, 6, SUN]));
+  $('dio-copy-weekend').addEventListener('click', () => copyDay(SAT, [SUN]));
+  $('dio-reload').addEventListener('click', loadPlans);
+  $('dio-save-plan').addEventListener('click', async () => {
+    homebridge.showSpinner();
+    try {
+      const thermal = await homebridge.request('/thermal/save', { ...box, plans: readPlans() });
+      showPlans(thermal.plans);
+      homebridge.toast.success('The DiO box now uses the new schedule.', 'Schedule saved');
+    } catch (e) {
+      homebridge.toast.error(e.message || String(e), 'Schedule not saved');
+    } finally {
+      homebridge.hideSpinner();
+    }
+  });
+
+  // ---------- mode temperatures ----------
+
+  async function loadConfig() {
+    try {
+      const c = await homebridge.request('/config', box);
+      const missing = CONFIG_KEYS.filter((k) => c == null || c[k] === undefined);
+      if (missing.length) throw new Error('The box did not return the mode temperatures.');
+      CONFIG_KEYS.forEach((k) => { $(k).value = c[k]; });
+    } catch (e) {
+      // Without the current values, saving could overwrite them with blanks: hide the form.
+      $('dio-config-form').classList.add('d-none');
+      const note = $('dio-config-error');
+      note.textContent = `Could not read the mode temperatures from the box (${e.message || e}). ` +
+        'Change them on the box\'s own Heating page for now.';
+      note.classList.remove('d-none');
+    }
+  }
+
+  $('dio-save-config').addEventListener('click', async () => {
+    const config = {};
+    CONFIG_KEYS.forEach((k) => { config[k] = Number($(k).value); });
+    homebridge.showSpinner();
+    try {
+      await homebridge.request('/config/save', { ...box, config });
+      homebridge.toast.success('Comfort / Eco / Holiday temperatures updated.', 'Saved');
+    } catch (e) {
+      homebridge.toast.error(e.message || String(e), 'Not saved');
+    } finally {
+      homebridge.hideSpinner();
+    }
+  });
+
+  await loadPlans();
+  await loadConfig();
+})();
+</script>

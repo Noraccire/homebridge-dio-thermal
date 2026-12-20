@@ -2,6 +2,7 @@
   "pluginAlias": "DioThermal",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "headerDisplay": "Thermostat of the old Chacon DiO home box (model 1208A) in Apple Home.",
   "schema": {
     "type": "object",

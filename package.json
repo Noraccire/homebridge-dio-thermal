@@ -1,8 +1,8 @@
 {
   "name": "homebridge-dio-thermal",
   "displayName": "DiO Thermal",
-  "version": "0.2.1",
-  "description": "Apple Home thermostat for the old Chacon DiO home box (model 1208A): room temperature, Off / Heat / Auto (schedule)",
+  "version": "0.3.0",
+  "description": "Apple Home thermostat for the old Chacon DiO home box (model 1208A), with a weekly schedule editor in the Homebridge UI",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Noraccire/homebridge-dio-thermal.git"
@@ -14,8 +14,11 @@
   "main": "index.js",
   "files": [
     "index.js",
+    "lib/",
+    "homebridge-ui/",
     "config.schema.json",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "keywords": [
     "homebridge-plugin",
@@ -28,5 +31,8 @@
     "homebridge": "^1.6.0 || ^2.0.0",
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.3.1"
+  }
 }
