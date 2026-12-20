@@ -33,6 +33,26 @@
         "default": 120,
         "minimum": 30,
         "description": "The box is slow; 120 seconds or more is recommended."
+      },
+      "modeSwitches": {
+        "title": "Mode switches in Apple Home",
+        "type": "boolean",
+        "default": true,
+        "description": "Switches for Comfort, Eco, Frost protection and Holiday. Switching one off returns the box to its schedule."
+      },
+      "holidayDays": {
+        "title": "Holiday length (days)",
+        "type": "integer",
+        "default": 7,
+        "minimum": 1,
+        "maximum": 60,
+        "description": "When the Holiday switch is turned on, the box stays in holiday mode for this many days (until midnight UTC), then returns to its schedule."
+      },
+      "temperatureSensor": {
+        "title": "Separate temperature sensor",
+        "type": "boolean",
+        "default": true,
+        "description": "Shows the room temperature as its own sensor, for automations."
       }
     }
   }

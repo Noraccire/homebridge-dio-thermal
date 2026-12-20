@@ -1,7 +1,7 @@
 {
   "name": "homebridge-dio-thermal",
   "displayName": "DiO Thermal",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Apple Home thermostat for the old Chacon DiO home box (model 1208A), with a weekly schedule editor in the Homebridge UI",
   "repository": {
     "type": "git",
