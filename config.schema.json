@@ -1,0 +1,38 @@
+{
+  "pluginAlias": "DioThermal",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Thermostat of the old Chacon DiO home box (model 1208A) in Apple Home.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "DiO Thermostat",
+        "required": true
+      },
+      "host": {
+        "title": "DiO box IP address",
+        "type": "string",
+        "placeholder": "192.168.1.50",
+        "required": true,
+        "format": "hostname"
+      },
+      "thermalId": {
+        "title": "Thermostat number on the box",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "description": "0 for the first thermostat."
+      },
+      "pollSeconds": {
+        "title": "Check every (seconds)",
+        "type": "integer",
+        "default": 120,
+        "minimum": 30,
+        "description": "The box is slow; 120 seconds or more is recommended."
+      }
+    }
+  }
+}
